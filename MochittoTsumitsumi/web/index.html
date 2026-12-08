@@ -67,6 +67,7 @@ canvas{position:fixed;inset:0;touch-action:none;display:block}
 .go:active{transform:translateY(3px);box-shadow:0 2px 0 #6e1c18}
 .go.alt{background:var(--kin);color:#5a2a1c;box-shadow:0 5px 0 #b98636}
 .go.alt:active{box-shadow:0 2px 0 #b98636}
+.card .share{margin-top:12px}
 .card .sub{font:inherit;background:none;border:none;color:#9a6a4a;margin-top:12px;font-size:13px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .card button:focus-visible,.home button:focus-visible{outline:3px solid var(--kin);outline-offset:2px}
 /* ホーム画面 */
@@ -197,7 +198,8 @@ html[lang=en] .logo h1 span:last-child{font-size:clamp(34px,11vw,56px);letter-sp
   <div class="card">
     <h2 id="resTitle"></h2>
     <div class="restext" id="resText"></div>
-    <button class="go" id="resGo"></button><br>
+    <button class="go" id="resGo"></button>
+    <button class="go alt share" id="resShare" hidden data-en="📤 Share">📤 シェアする</button><br>
     <button class="sub" id="resSub"></button>
   </div>
 </div>
@@ -610,13 +612,14 @@ function render(){
   drawStage();
   for(const b of blobs)drawBlob(b,drag&&drag.b===b);
   for(const m of mallets)drawMallet(m);
-  drawFx();
+  drawFx();drawHint();
 }
 
 /* ============ 遊び ============ */
 function pettan(x,y){
   let type=sel;
   if(game.state!=='play')return;
+  if(game.hint){game.hint=false;$('tip').innerHTML='';showTip(sel)}
   if(game.mode==='stage'){
     if(game.left<=0){pop(x,y,tr('もうないよ','All gone!'),'#f6dca0',18);return}
     if(!(game.inv[type]>0)){pop(x,y,tr(TYPES[type].name+'は もうないよ',`No more ${TYPES[type].name}!`),'#f6dca0',18);return}
@@ -677,17 +680,60 @@ function tickTower(){
   if(game.mode==='free')document.getElementById('meter').innerHTML=tr(`いまの山 <b>${Math.max(0,cand).toFixed(1)}</b> もち<br>さいこう ${best.toFixed(1)} もち`,`Now <b>${Math.max(0,cand).toFixed(1)}</b> mochi<br>Best ${best.toFixed(1)} mochi`);
 }
 
+/* はじめての人むけ：ステージ1で、さいしょの1こを落とすまで「ここをタップ」の ゆびを出す */
+function drawHint(){
+  if(!game.hint||game.mode!=='stage')return;
+  const x=W/2,y=Math.max(SAT+190,FLOOR*.42),k=(time*1.2)%1;
+  ctx.strokeStyle=`rgba(255,243,196,${1-k})`;ctx.lineWidth=4;ctx.beginPath();ctx.arc(x,y,14+k*34,0,Math.PI*2);ctx.stroke();
+  ctx.font='44px sans-serif';ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText('👆',x+6,y+8+Math.sin(time*6)*5);
+}
+/* ============ シェア：おわったときの塔の写真＋スコア＋App Store のリンク ============ */
+const STORE_URL='https://apps.apple.com/app/id6818688922';
+// 食べはじめる直前（塔が いちばん高いとき）に、画面の絵から 写真を つくっておく
+function makeShot(e){
+  try{
+    const top=Math.max(SAT+40,FLOOR-(Math.max(e.stage?game.goal:0,e.stage?game.height:best)+1.6)*UNIT),y0=Math.max(0,top),y1=Math.min(H,FLOOR+14);
+    const OW=1080,sc=OW/W,sh=(y1-y0)*sc,HD=150,FT=230,c=document.createElement('canvas');c.width=OW;c.height=Math.round(HD+sh+FT);
+    const g=c.getContext('2d'),F='"Mochiy Pop One","Hiragino Maru Gothic ProN",sans-serif';
+    g.fillStyle='#9b2b24';g.fillRect(0,0,c.width,c.height);
+    g.drawImage(cv,0,y0*dpr,W*dpr,(y1-y0)*dpr,0,HD,OW,sh);
+    g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fbf7ef';g.font=`64px ${F}`;g.fillText(tr('もちっとつみつみ','Mochi Stack'),OW/2,HD/2+6);
+    g.fillStyle='#6e1c18';g.fillRect(0,HD+sh,OW,FT);
+    const head=e.stage?stageName(game.stage)+(e.clear?tr(' クリア！',' Clear!'):tr(' ちょうせん',' attempt')):tr('じゆうに遊ぶ','Free Play');
+    g.fillStyle='#f6dca0';g.font=`48px ${F}`;g.fillText(head,OW/2,HD+sh+62);
+    g.fillStyle='#fff3c4';g.font=`80px ${F}`;g.fillText(e.score+tr(' てん',' pts'),OW/2,HD+sh+150);
+    return c.toDataURL('image/jpeg',.88);
+  }catch(err){return null}
+}
+function shareText(e){
+  const h=(e.stage?game.height:best).toFixed(1);
+  if(!e.stage)return tr(`おもちを ${h}もち の高さまで積んだよ！ ${e.score}てん🍡 #もちっとつみつみ`,`I stacked mochi ${h} high! ${e.score} pts🍡 #MochiStack`);
+  return e.clear?tr(`${stageName(game.stage)}を ${e.score}てんで クリア！🍡 #もちっとつみつみ`,`Cleared ${stageName(game.stage)} with ${e.score} pts!🍡 #MochiStack`)
+    :tr(`${stageName(game.stage)}、あと ちょっとで とどかなかった…🍡 #もちっとつみつみ`,`So close on ${stageName(game.stage)}…🍡 #MochiStack`);
+}
+function share(e){
+  const text=shareText(e);
+  try{if(NATIVE&&NATIVE.share){NATIVE.share.postMessage({text,url:STORE_URL,image:e.shot||''});return}}catch(err){}
+  // ブラウザ：できれば共有メニュー、だめなら文をコピー
+  const done=()=>pop(W/2,FLOOR*.4,tr('コピーしたよ','Copied!'),'#fff3c4',24);
+  if(navigator.share){
+    const d={text,url:STORE_URL};
+    fetch(e.shot||'data:,').then(r=>r.blob()).then(b=>{const f=new File([b],'mochi.jpg',{type:'image/jpeg'});
+      if(e.shot&&navigator.canShare&&navigator.canShare({files:[f]}))d.files=[f];return navigator.share(d)}).catch(()=>{});
+  }else if(navigator.clipboard)navigator.clipboard.writeText(text+' '+STORE_URL).then(done,()=>{});
+}
 /* ============ ステージ ============ */
 const $=id=>document.getElementById(id);
 function clearWorld(){welds=[];blobs=[];mallets=[];fx=[];drag=null;down=null;best=0;cand=0;candT=0;game.end=null}
-function startStage(i){
+function startStage(i,hint){
   clearWorld();const [goal,inv0]=stageOf(i),pieces=Object.values(inv0).reduce((a,b)=>a+b,0);
   Object.assign(game,{mode:'stage',stage:i,goal,inv0,inv:{...inv0},pieces,left:pieces,state:'play',keepT:0,stillT:0,height:0,t0:time,touches:0});
   showCard(null);showHome(false);
   sel=Object.keys(inv0)[0];
   updateGoal();buildBar();showTip(sel);
   pop(W/2,FLOOR-goal*UNIT-40,stageName(i),'#fbf7ef',30,1);
-  tiltRun(true);tiltHint();
+  tiltRun(true);game.hint=!!hint;
+  if(hint)$('tip').innerHTML='<b>👆</b>'+tr('なにもない所を タップすると、おもちが 落ちてくるよ','Tap an empty spot to drop a mochi');else tiltHint();
 }
 const stageName=i=>tr('ステージ','Stage ')+(i+1);
 function startFree(){
@@ -742,7 +788,7 @@ function finish(clear,delay){
 }
 function tickEnd(){
   const e=game.end;if(!e)return;
-  if(!e.eating&&time>=e.at&&!mallets.length){e.eating=true;e.at=time;eatAll()}
+  if(!e.eating&&time>=e.at&&!mallets.length){e.eating=true;e.at=time;e.shot=makeShot(e);eatAll()}
   if(e.eating&&!blobs.length&&time>=e.at+1){game.end=null;showResult(e)}
 }
 const records=()=>SAVE.get('records',null)||{stages:{},free:0,plays:0};
@@ -806,6 +852,7 @@ function showResult(e){
   $('resText').innerHTML=`<div class="score">${e.score}<small>${tr(' てん',' pts')}</small></div>`
     +(e.isBest?`<div class="best">${tr('ベスト更新！','New best!')}</div>`:`<div class="prev">${tr('ベスト ','Best ')+pnt(e.prev)}</div>`)
     +`<div class="parts">${rows}</div>${msg}`;
+  $('resShare').hidden=!(e.score>0&&(e.shot||NATIVE&&NATIVE.share||navigator.share||navigator.clipboard));$('resShare').onclick=()=>{audio();SND.puni();share(e)};
   $('resSub').textContent=tr('ホームにもどる','Back to Home');$('resSub').onclick=goHome;
   showCard('result');askReview(e);
 }
@@ -865,7 +912,7 @@ function showRecords(){
   showCard('records');
 }
 $('homeStage').onclick=()=>{audio();const u=unlocked();
-  if(u===0&&!SAVE.get('seenHelp',false)){SAVE.set('seenHelp',true);openHelp(tr('ステージ1をはじめる','Start Stage 1'),()=>startStage(0))}else startStage(u)};
+  const first=u===0&&!SAVE.get('seenHelp',false);if(first)SAVE.set('seenHelp',true);startStage(u,first)};
 // クリアずみのステージと、つぎのステージをえらべる
 function showStages(){
   const r=records(),u=unlocked();let h='';
@@ -958,6 +1005,8 @@ if(window.ResizeObserver)new ResizeObserver(resize).observe(bar,{box:'border-box
 document.addEventListener('visibilitychange',()=>{if(!AC)return;if(document.hidden)AC.suspend();else AC.resume()});
 document.addEventListener('gesturestart',e=>e.preventDefault()); // ピンチで画面が拡大しないように
 goHome();
+// はじめての人は、ホームも説明も とばして すぐステージ1へ（ゆびの案内つき）
+if(!unlocked()&&!SAVE.get('seenHelp',false)&&!records().plays){SAVE.set('seenHelp',true);startStage(0,true)}
 requestAnimationFrame(loop);
 </script>
 </body>

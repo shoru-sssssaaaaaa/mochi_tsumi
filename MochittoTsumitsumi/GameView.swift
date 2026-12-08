@@ -21,6 +21,7 @@ struct GameView: UIViewRepresentable {
         contents.add(bridge, name: "review")  // JS → アプリ：App Store のレビューをおねがいする
         contents.add(bridge, name: "tilt")    // JS → アプリ：かたむきを mochiTilt() で送りはじめる／やめる
         contents.add(bridge, name: "update")  // JS → アプリ：App Store のページを開く
+        contents.add(bridge, name: "share")   // JS → アプリ：結果の写真と文を 共有シートで送る
 
         let config = WKWebViewConfiguration()
         config.userContentController = contents
@@ -157,9 +158,32 @@ final class GameBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             tilt.set(message.body as? Bool ?? false)
         case "update":
             UIApplication.shared.open(AppUpdate.storeURL)
+        case "share":
+            if let body = message.body as? [String: Any] { presentShare(body) }
         default:
             break
         }
+    }
+
+    /// 結果の写真（JPEG の data URL）・文・App Store のリンクを、iOS の共有シートで送る
+    private func presentShare(_ body: [String: Any]) {
+        var items: [Any] = []
+        if let dataURL = body["image"] as? String,
+           let comma = dataURL.firstIndex(of: ","),
+           let data = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...])),
+           let image = UIImage(data: data) {
+            items.append(image)
+        }
+        let text = body["text"] as? String ?? ""
+        let link = (body["url"] as? String).flatMap(URL.init(string:))
+        // 写真があると文とリンクを落とすアプリがあるので、文の最後にもリンクを入れておく
+        items.append([text, link?.absoluteString].compactMap { $0 }.joined(separator: " "))
+        guard let web = webView, var top = web.window?.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = web
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.midY, width: 1, height: 1)
+        top.present(sheet, animated: true)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
